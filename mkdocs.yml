@@ -69,6 +69,7 @@ nav:
           - Poudriere image: documentation/technical-docs/poudriere.md
           - NanoBSD: documentation/technical-docs/nanobsd.md
           - FreeBSD Forwarding Performance: documentation/technical-docs/performance.md
+          - Kernel function ordering: documentation/technical-docs/kernel-function-ordering.md
           - FreeBSD networking performance lab: documentation/technical-docs/bench-lab.md
       - Examples, Labs & Benchmarks:
           - Overview: documentation/examples.md
