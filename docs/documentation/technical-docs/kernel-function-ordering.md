@@ -316,10 +316,18 @@ those 14 points.
 |:----------------|:-------|:-------------|:-------|
 | Atom C2758, Chelsio T520-SO (10G) | ordered | +0.4% to +21.0% | -3.6% to +13.0% |
 | Atom C2758, Intel 82599 (10G) | ordered, `prefer_mpring=1` | +3.8% to +34.0% | +0.1% to +20.9% |
+| Atom C2758, Intel 82599 (10G) | BSDRP image with both enabled by default | +3.6% to +34.2% | -0.1% to +22.2% |
 | PC Engines APU2, Intel i210 (1G) | ordered | -4.5% to +33.7% | -34.9% to -9.7% |
 | PC Engines APU2, Intel i210 (1G) | ordered, `prefer_mpring=1` | +25.8% to +68.1% | -5.2% to +11.4% |
 
 The same kernel file and the same order list were used on all three machines.
+
+The first lines used a kernel built by hand and swapped onto a stock 2.4
+image. The last line flashed the full image produced by the BSDRP build, with
+function ordering and `prefer_mpring` enabled by default, as a user would
+install it. On the 82599 it matches the hand-built kernel within 1.3% on 12
+of the 14 points; the two other points, ipf-stateful, are 2.2% and 3.4%
+lower, a configuration whose results vary by 3 to 7% from run to run.
 
 The APU2 lines show that 2.4 had a **second, independent** regression on
 Intel NICs: iflib, the framework shared by the Intel drivers, switched its
@@ -339,6 +347,7 @@ Full results, graphs, raw data and the scripts used:
 - [APU2, ordered kernel with `prefer_mpring`](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316428.BSDRP.2.4.function-ordering.prefer_mpring/README.md)
 - [Atom C2758 with Chelsio T520-SO, ordered kernel](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316428.BSDRP.2.4.generic-ordering/README.md)
 - [Atom C2758 with Intel 82599, ordered kernel with `prefer_mpring`](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316428.BSDRP.2.4.generic-ordering.prefer_mpring/README.md)
+- [Atom C2758 with Intel 82599, BSDRP image with both enabled by default](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316428.BSDRP.2.4-425460b/README.md)
 
 ## How BSDRP enables it
 
@@ -367,6 +376,14 @@ functions of the list should have neighboring addresses:
 ```
 nm -n /boot/kernel/kernel | grep -E ' (ip_tryforward|ether_output|ip_input)$'
 ```
+
+!!! warning "Rebuilding in an existing build tree"
+    Changing `CONF_CFLAGS` does not make an incremental kernel build
+    recompile anything: the old object files, without one section per
+    function, are only relinked. The linker can then move only whole source
+    files, and the ordering is much coarser. Delete the kernel object
+    directory (or run `make clean-jail`) before the first build with this
+    option. A fresh build is not affected.
 
 ## Limits
 
