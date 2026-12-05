@@ -344,6 +344,33 @@ Firewalls with large code, such as pf, gain less than plain forwarding: their
 hot code alone is bigger than the 32 KB L1 instruction cache, so a better
 layout cannot make it fit.
 
+### Graphs
+
+Each graph compares, configuration by configuration, BSDRP 2.3 (grey), the
+stock 2.4 image (red) and the 2.4 image built with function ordering and
+`prefer_mpring` (green). The bar is the median of 5 runs; the small black
+whisker shows the lowest and highest run.
+
+#### PC Engines APU2, Intel i210 (1G)
+
+![PC Engines APU2, Intel i210 (1G), IPv4: BSDRP 2.3 vs stock 2.4 vs 2.4 image with function ordering](../../assets/images/documentation/technical_docs/function-ordering-apu2-inet4.png)
+
+![PC Engines APU2, Intel i210 (1G), IPv6: BSDRP 2.3 vs stock 2.4 vs 2.4 image with function ordering](../../assets/images/documentation/technical_docs/function-ordering-apu2-inet6.png)
+
+#### Atom C2758, Chelsio T520-SO (10G)
+
+![Atom C2758, Chelsio T520-SO (10G), IPv4: BSDRP 2.3 vs stock 2.4 vs 2.4 image with function ordering](../../assets/images/documentation/technical_docs/function-ordering-chelsio-inet4.png)
+
+![Atom C2758, Chelsio T520-SO (10G), IPv6: BSDRP 2.3 vs stock 2.4 vs 2.4 image with function ordering](../../assets/images/documentation/technical_docs/function-ordering-chelsio-inet6.png)
+
+#### Atom C2758, Intel 82599 (10G)
+
+![Atom C2758, Intel 82599 (10G), IPv4: BSDRP 2.3 vs stock 2.4 vs 2.4 image with function ordering](../../assets/images/documentation/technical_docs/function-ordering-82599-inet4.png)
+
+![Atom C2758, Intel 82599 (10G), IPv6: BSDRP 2.3 vs stock 2.4 vs 2.4 image with function ordering](../../assets/images/documentation/technical_docs/function-ordering-82599-inet6.png)
+
+### Raw results
+
 Full results, graphs, raw data and the scripts used:
 
 - [APU2, ordered kernel, with the per-packet counter measurements and the kernel configuration](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316428.BSDRP.2.4.function-ordering/README.md)
