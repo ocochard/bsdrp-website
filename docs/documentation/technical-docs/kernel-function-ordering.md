@@ -311,6 +311,7 @@ those 14 points.
 | Machine and NIC | Kernel | vs stock 2.4 | vs 2.3 |
 |:----------------|:-------|:-------------|:-------|
 | Atom C2758, Chelsio T520-SO (10G) | ordered | +0.4% to +21.0% | -3.6% to +13.0% |
+| Atom C2758, Chelsio T520-SO (10G) | BSDRP image with both enabled by default | +0.2% to +20.8% | -3.6% to +12.8% |
 | Atom C2758, Intel 82599 (10G) | ordered, `prefer_mpring=1` | +3.8% to +34.0% | +0.1% to +20.9% |
 | Atom C2758, Intel 82599 (10G) | BSDRP image with both enabled by default | +3.6% to +34.2% | -0.1% to +22.2% |
 | PC Engines APU2, Intel i210 (1G) | ordered | -4.5% to +33.7% | -34.9% to -9.7% |
@@ -322,11 +323,14 @@ The same kernel file and the same order list were used on all three machines.
 The "ordered" lines used a kernel built by hand and swapped onto a stock 2.4
 image. The "BSDRP image" lines flashed the full image produced by the BSDRP
 build, with function ordering and `prefer_mpring` enabled by default, as a
-user would install it. On the APU2 it matches the hand-built kernel within 1%
-on all 14 points. On the 82599 it matches within 1.3% on 12 of the 14 points;
-the two other points, ipf-stateful, are 2.2% and 3.4% lower, a configuration
-whose results vary by 3 to 7% from run to run. The same image shows no such
-drop on the APU2, so this is most likely run-to-run noise.
+user would install it. It was benched on all three machines and performs like
+the hand-built kernel. On the APU2 it is within 1% on all 14 points. On the
+Chelsio it is within 1.5% on 11 of the 14 points, and 1.8% to 2.9% lower on
+the three others, all configurations whose results vary by 2 to 12% from run
+to run. On the 82599 it is within 1.3% on 12 of the 14 points; the two other
+points, ipf-stateful, are 2.2% and 3.4% lower, a configuration whose results
+vary by 3 to 7% from run to run. The same image shows no such drop on the
+APU2, so this is most likely run-to-run noise.
 
 The APU2 lines show that 2.4 had a **second, independent** regression on
 Intel NICs: iflib, the framework shared by the Intel drivers, switched its
@@ -346,6 +350,7 @@ Full results, graphs, raw data and the scripts used:
 - [APU2, ordered kernel with `prefer_mpring`](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316428.BSDRP.2.4.function-ordering.prefer_mpring/README.md)
 - [APU2, BSDRP image with both enabled by default](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316428.BSDRP.2.4-425460b/README.md)
 - [Atom C2758 with Chelsio T520-SO, ordered kernel](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316428.BSDRP.2.4.generic-ordering/README.md)
+- [Atom C2758 with Chelsio T520-SO, BSDRP image with both enabled by default](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316428.BSDRP.2.4-425460b/README.md)
 - [Atom C2758 with Intel 82599, ordered kernel with `prefer_mpring`](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316428.BSDRP.2.4.generic-ordering.prefer_mpring/README.md)
 - [Atom C2758 with Intel 82599, BSDRP image with both enabled by default](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316428.BSDRP.2.4-425460b/README.md)
 
