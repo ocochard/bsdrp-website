@@ -9,10 +9,6 @@ for every packet sits together in memory. No line of the kernel's C code
 changes; only where each function is placed in memory. On the lab machines this
 made firewalling up to 34% faster than the stock BSDRP 2.4 kernel.
 
-It is written for readers who know what a program, a function and a compiler
-are, but have not yet studied how a CPU executes code. Every other notion is
-introduced on the way, and a [glossary](#glossary) sits at the end.
-
 !!! note "Status"
     BSDRP 2.4 release images ship the stock kernel, without function
     ordering. The BSDRP development tree enables it for amd64, together with
@@ -319,15 +315,18 @@ those 14 points.
 | Atom C2758, Intel 82599 (10G) | BSDRP image with both enabled by default | +3.6% to +34.2% | -0.1% to +22.2% |
 | PC Engines APU2, Intel i210 (1G) | ordered | -4.5% to +33.7% | -34.9% to -9.7% |
 | PC Engines APU2, Intel i210 (1G) | ordered, `prefer_mpring=1` | +25.8% to +68.1% | -5.2% to +11.4% |
+| PC Engines APU2, Intel i210 (1G) | BSDRP image with both enabled by default | +24.7% to +67.4% | -4.9% to +11.3% |
 
 The same kernel file and the same order list were used on all three machines.
 
-The first lines used a kernel built by hand and swapped onto a stock 2.4
-image. The last line flashed the full image produced by the BSDRP build, with
-function ordering and `prefer_mpring` enabled by default, as a user would
-install it. On the 82599 it matches the hand-built kernel within 1.3% on 12
-of the 14 points; the two other points, ipf-stateful, are 2.2% and 3.4%
-lower, a configuration whose results vary by 3 to 7% from run to run.
+The "ordered" lines used a kernel built by hand and swapped onto a stock 2.4
+image. The "BSDRP image" lines flashed the full image produced by the BSDRP
+build, with function ordering and `prefer_mpring` enabled by default, as a
+user would install it. On the APU2 it matches the hand-built kernel within 1%
+on all 14 points. On the 82599 it matches within 1.3% on 12 of the 14 points;
+the two other points, ipf-stateful, are 2.2% and 3.4% lower, a configuration
+whose results vary by 3 to 7% from run to run. The same image shows no such
+drop on the APU2, so this is most likely run-to-run noise.
 
 The APU2 lines show that 2.4 had a **second, independent** regression on
 Intel NICs: iflib, the framework shared by the Intel drivers, switched its
@@ -345,6 +344,7 @@ Full results, graphs, raw data and the scripts used:
 
 - [APU2, ordered kernel, with the per-packet counter measurements and the kernel configuration](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316428.BSDRP.2.4.function-ordering/README.md)
 - [APU2, ordered kernel with `prefer_mpring`](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316428.BSDRP.2.4.function-ordering.prefer_mpring/README.md)
+- [APU2, BSDRP image with both enabled by default](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316428.BSDRP.2.4-425460b/README.md)
 - [Atom C2758 with Chelsio T520-SO, ordered kernel](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316428.BSDRP.2.4.generic-ordering/README.md)
 - [Atom C2758 with Intel 82599, ordered kernel with `prefer_mpring`](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316428.BSDRP.2.4.generic-ordering.prefer_mpring/README.md)
 - [Atom C2758 with Intel 82599, BSDRP image with both enabled by default](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316428.BSDRP.2.4-425460b/README.md)
