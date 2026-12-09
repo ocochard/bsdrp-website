@@ -13,7 +13,11 @@ made firewalling up to 34% faster than the stock BSDRP 2.4 kernel.
     BSDRP 2.4 release images ship the stock kernel, without function
     ordering. The BSDRP development tree enables it for amd64, together with
     the iflib setting described in [Measurements](#measurements), for the
-    release after 2.4.
+    release after 2.4. A second method, letting the linker order the
+    functions from a call graph, is being evaluated: see [A second method:
+    ordering by call graph](#a-second-method-ordering-by-call-graph). A
+    single call graph for all machines did not hold up: see [One call graph
+    for three machines](#one-call-graph-for-three-machines).
 
 ## The short version
 
@@ -381,6 +385,191 @@ Full results, graphs, raw data and the scripts used:
 - [Atom C2758 with Intel 82599, ordered kernel with `prefer_mpring`](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316428.BSDRP.2.4.generic-ordering.prefer_mpring/README.md)
 - [Atom C2758 with Intel 82599, BSDRP image with both enabled by default](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316428.BSDRP.2.4-425460b/README.md)
 
+## A second method: ordering by call graph
+
+### Why the order list broke on a newer FreeBSD
+
+FreeBSD 16-CURRENT n316981 removed mp_ring, the iflib transmit path that
+`prefer_mpring` selected, and replaced it with a new one. Three functions of
+the order list disappeared, and the new transmit functions were left at their
+default link position: `iflib_transmit`, now one of the three hottest
+functions on the APU2, sat about 9 MB away from the ordered block.
+
+The obvious fix was to rebuild the list the same way, from new APU2 profiles.
+The new list covered more of the hot code (62% of the CPU time instead of
+56%), yet the kernel got **slower**: up to 18% on IPv4 against the old list,
+ipfw the most.
+
+The reason is in [Each address has only a few possible places in the
+cache](#each-address-has-only-a-few-possible-places-in-the-cache). A list
+sorted by how much CPU time each function uses packs the hot functions
+together, but says nothing about which of them land in the same cache set.
+The ordered block is about 88 KB, almost three times the 32 KB cache, so it
+wraps around the cache several times. Adding a few functions in the middle
+shifts everything after them and reshuffles which functions collide, including
+with code whose addresses do not move: the firewall modules and the NIC driver.
+The old list was good partly by luck, and the new one lost that luck.
+
+### What the call graph adds
+
+A **call graph** records which function calls which, and how often. The
+packet path is a chain: the driver calls `iflib_rxeof`, which calls
+`ether_input`, which calls `netisr_dispatch_src`, and so on. If each function
+is placed right after the one that calls it, the whole chain is laid out in
+the order it runs. A stretch of code laid out end to end cannot collide with
+itself in the cache as long as it fits in the cache: the collisions the list
+left to luck are avoided by construction.
+
+This idea is old. **Pettis-Hansen** (1990) joins functions along the most
+frequent calls first. **C3**, also called hfsort (2017, used at Facebook),
+appends each function after its most frequent caller and keeps the groups
+small. **CDSort** (cache-directed sort, from Facebook's BOLT optimizer) goes
+further and directly scores how often a call or a return has to jump far
+away in memory. The FreeBSD linker, `ld.lld`, implements the last two:
+
+```
+--call-graph-ordering-file=<file>      # lines of "caller callee weight"
+--call-graph-profile-sort=cdsort       # or hfsort
+```
+
+With these options the linker computes the order itself; no order list is
+given.
+
+```mermaid
+flowchart LR
+    PROF(("<b>pmcstat</b><br/>profiles"))
+    CG(("<b>call graph</b><br/>caller callee weight"))
+    LD(("<b>ld.lld</b><br/>cdsort"))
+    KERN(("<b>kernel</b><br/>call chains<br/>laid out in order"))
+
+    PROF --> CG --> LD --> KERN
+
+    classDef router fill:#ffe3e3,stroke:#c92a2a,stroke-width:2px,color:#222
+    classDef host fill:#e9ecef,stroke:#6c757d,stroke-width:2px,color:#222
+    class LD router
+    class PROF,CG,KERN host
+```
+
+### Building the call graph
+
+The same `pmcstat(8)` profiles provide the call graph: each sample records the
+chain of functions active at that moment, from the interrupt down to the
+function running. Following hfsort, each sample adds weight to one arc: from
+the function that was running to its caller. Weights are normalized per
+profile, so every configuration counts the same.
+
+Two details matter:
+
+- **Module frames are skipped.** When the caller is inside `ipfw.ko` or
+  `pf.ko`, which the linker never sees, the arc goes to the nearest caller
+  that is in the kernel.
+- **Weights come from the running function only, not from every function in
+  the chain.** Counting every function in the chain would give the most
+  weight to functions such as `gtaskqueue_run_locked`, which are always in
+  the chain but run once per batch of packets, not once per packet.
+
+On the APU2 the resulting graph has 186 arcs. The heaviest are what one
+would expect:
+
+```
+iflib_encap_locked iflib_encap 52661
+ether_output_frame iflib_transmit 41570
+_task_fn_rx iflib_rxeof 34042
+ip_input ip_tryforward 29912
+ip_tryforward ether_output 25677
+```
+
+With cdsort, the receive, IP and transmit chain, including the `igb` driver,
+lands within the first 36 KB of the kernel code:
+
+| Function            | Old order list | cdsort  |
+|:--------------------|---------------:|--------:|
+| `ip_tryforward`     | +0x0           | +0x1ae0 |
+| `iflib_rxeof`       | +0x11bd0       | +0x5f30 |
+| `iflib_transmit`    | +0x8a9ae0      | +0x2d40 |
+| `igb_isc_txd_encap` | +0x2e2c60      | +0x4a40 |
+
+Offsets are from the start of the kernel code.
+
+### Comparison
+
+Layouts of the same FreeBSD n316981 kernel, built from the same source
+tree, on the APU2 (same 14 data points as above). The generic call graph is
+described in [One call graph for three
+machines](#one-call-graph-for-three-machines):
+
+| Layout | vs old order list | vs BSDRP 2.4 + mp_ring | vs 2.3 |
+|:-------|:------------------|:-----------------------|:-------|
+| Old order list (the n316981 image) | | -27.4% to -11.2% | -24.6% to -1.9% |
+| Rebuilt order list | -17.9% to +6.1% | -40.3% to -6.0% | -38.0% to -1.2% |
+| cdsort call graph | +1.7% to +17.5% | -17.1% to -1.9% | -18.6% to +3.1% |
+| cdsort generic call graph | -13.5% to +12.0% | -26.6% to -3.6% | -28.0% to +7.3% |
+
+- **cdsort is faster than the old list on all 14 points**, and faster than the
+  rebuilt list on 12. The largest gains are on ipfw (+10% to +17%), the
+  configuration where the layout luck mattered most.
+- **The rebuilt list shows the risk of the first method**: more hot code in
+  the list, worse results.
+- **Plain forwarding is back to the 2.3 level** with cdsort (+0.9% IPv4,
+  +3.1% IPv6).
+- **cdsort does not close the whole gap to BSDRP 2.4 with mp_ring.** That
+  kernel still uses an order list, and might gain from cdsort too, so the
+  remaining 2% to 17% is an upper bound on what the new iflib transmit path
+  costs, not a measure of it.
+
+Each graph compares BSDRP 2.3 (grey), the 2.4 image with mp_ring (green), and
+three n316981 layouts: old order list (blue), cdsort from the APU2 call graph
+(orange) and cdsort from the generic call graph (dark red).
+
+![PC Engines APU2, Intel i210 (1G), IPv4: n316981 kernel layouts vs BSDRP 2.3 and 2.4 with mp_ring](../../assets/images/documentation/technical_docs/function-ordering-cdsort-apu2-inet4.png)
+
+![PC Engines APU2, Intel i210 (1G), IPv6: n316981 kernel layouts vs BSDRP 2.3 and 2.4 with mp_ring](../../assets/images/documentation/technical_docs/function-ordering-cdsort-apu2-inet6.png)
+
+### One call graph for three machines
+
+BSDRP ships one amd64 kernel, so its layout must suit every machine, not only
+the APU2. A generic call graph was built from profiles of three machines on
+the same n316981 image: the APU2 (Intel i210, `igb` driver), and an 8-core
+Atom C2758 with an Intel 82599 (`ix` driver) and with a Chelsio T520 (`cxgbe`
+driver). Each machine contributed IPv4 profiles of the 7 configurations plus
+IPv6 profiles of forwarding and ipfw, and the six groups (3 machines, 2
+address families) were given equal weight. The merged graph has 296 arcs, and
+cdsort places the hot path of all three drivers, IPv4 and IPv6 within the
+first 56 KB of kernel code.
+
+The same kernel was then benched on the three machines:
+
+| Machine | vs old order list (n316981 image) | vs its best layout |
+|:--------|:----------------------------------|:-------------------|
+| APU2, Intel i210 (1G) | faster on 10 of 14 points, -13.5% to +12.0% | slower than the APU2-only graph on 12 of 14 points, by up to 21.6% |
+| Atom C2758, Intel 82599 (10G) | faster on 11 of 14 points, -2.1% to +5.9% | |
+| Atom C2758, Chelsio T520 (10G) | faster on 10 of 14 points, -7.9% to +6.1% | |
+
+- **The 10G machines gain a little**, mostly on IPv6. Their Atom C2758 cores
+  also have a 32 KB instruction cache, but each set has 8 slots instead of 2
+  on the APU2, so code competing for the same set evicts itself far less.
+- **The APU2 loses most of what its own graph gained.** With the APU2-only
+  graph, the `igb` receive and transmit path fitted in the first 28 KB. In the
+  generic layout, `ix` and `cxgbe` functions sit in between, and the same
+  path spreads over 56 KB, more than the 32 KB cache. This is the likely
+  cause; it was not measured with cache counters.
+- **The APU2-only graph was good on IPv6 without any IPv6 profile.** The IPv6
+  path shares most of its functions with IPv4: driver, iflib, Ethernet layer.
+
+So one merged graph is not a free improvement: it helps the machines that
+need it least and costs the one that needs it most. The next test runs the
+APU2-only kernel on the two 10G machines. If it does not hurt them, it is the
+better single layout for BSDRP.
+
+Full results, profiles and scripts:
+
+- [APU2, n316981 image (old order list), with the APU2 profiles](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP/README.md)
+- [APU2, n316981 with the rebuilt order list](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.hotness-reorder/README.md)
+- [APU2, n316981 with the cdsort call-graph order](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.cdsort/README.md)
+- [APU2, n316981 with the generic cdsort call graph, with the merged graph and the script](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md)
+- [Intel 82599, n316981 image, with profiles](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP/README.md) and [with the generic cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md)
+- [Chelsio T520, n316981 image, with profiles](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP/README.md) and [with the generic cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md)
+
 ## How BSDRP enables it
 
 The order list ships in the BSDRP sources as `BSDRP/kernels/amd64.function-order`.
@@ -422,7 +611,10 @@ nm -n /boot/kernel/kernel | grep -E ' (ip_tryforward|ether_output|ip_input)$'
 - **The list is tied to a source version.** If a function is renamed or
   removed in a later FreeBSD source tree, it silently drops out of the order,
   and the gain fades. The list must be checked, and possibly rebuilt from new
-  profiles, when the source tree is updated.
+  profiles, when the source tree is updated. FreeBSD n316981 is an example:
+  see [Why the order list broke on a newer
+  FreeBSD](#why-the-order-list-broke-on-a-newer-freebsd). A call graph has
+  the same dependency, but the linker recomputes the whole layout from it.
 - **Kernel modules are not ordered.** `pf.ko`, `ipfw.ko` and `ipl.ko` are
   separate files loaded at run time; only the main kernel is ordered.
 - **amd64 only.** The profiles come from amd64 machines; other architectures
@@ -437,6 +629,7 @@ nm -n /boot/kernel/kernel | grep -E ' (ip_tryforward|ether_output|ip_input)$'
 |:-----|:--------|
 | Address | The position of a byte in memory. Each function starts at an address. |
 | Cache line | The 64-byte block the cache copies from memory in one go. |
+| Call graph | The list of which function calls which, and how often. |
 | Conflict miss | A miss caused by two pieces of code whose addresses compete for the same cache set, while other parts of the cache may be free. |
 | Evict | Throw a line out of the cache to make room for another. |
 | Hit / miss | Whether the code the CPU asks for is already in the cache (hit) or must be fetched from slower memory (miss). |
