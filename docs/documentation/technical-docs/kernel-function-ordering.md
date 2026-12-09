@@ -18,7 +18,10 @@ made firewalling up to 34% faster than the stock BSDRP 2.4 kernel.
     ordering by call graph](#a-second-method-ordering-by-call-graph). A
     call graph merged from three machines did worse than the APU2-only
     graph: see [One call graph for three
-    machines](#one-call-graph-for-three-machines).
+    machines](#one-call-graph-for-three-machines). Building pf into the
+    kernel and adding pf and IPv6 profiles to the APU2 graph gave the best
+    n316981 kernel so far: see [Built-in pf and IPv6
+    profiles](#built-in-pf-and-ipv6-profiles).
 
 ## The short version
 
@@ -505,6 +508,8 @@ machines](#one-call-graph-for-three-machines):
 | Rebuilt order list | -17.9% to +6.1% | -40.3% to -6.0% | -38.0% to -1.2% |
 | cdsort call graph | +1.7% to +17.5% | -17.1% to -1.9% | -18.6% to +3.1% |
 | cdsort generic call graph | -13.5% to +12.0% | -26.6% to -3.6% | -28.0% to +7.3% |
+| cdsort, pf built in, pf profiles | -23.0% to +22.5% | -34.7% to -0.6% | -35.5% to +10.6% |
+| cdsort, pf built in, pf and IPv6 profiles | -2.2% to +24.4% | -16.7% to +4.2% | -12.0% to +16.0% |
 
 - **cdsort is faster than the old list on all 14 points**, and faster than the
   rebuilt list on 12. The largest gains are on ipfw (+10% to +17%), the
@@ -520,7 +525,9 @@ machines](#one-call-graph-for-three-machines):
 
 Each graph compares BSDRP 2.3 (grey), the 2.4 image with mp_ring (green), and
 three n316981 layouts: old order list (blue), cdsort from the APU2 call graph
-(orange) and cdsort from the generic call graph (dark red).
+(orange) and cdsort from the generic call graph (dark red). The two pf
+built-in kernels are compared in [Built-in pf and IPv6
+profiles](#built-in-pf-and-ipv6-profiles).
 
 ![PC Engines APU2, Intel i210 (1G), IPv4: n316981 kernel layouts vs BSDRP 2.3 and 2.4 with mp_ring](../../assets/images/documentation/technical_docs/function-ordering-cdsort-apu2-inet4.png)
 
@@ -568,8 +575,60 @@ So one merged graph is not a free improvement: it helps the machines that
 need it least and costs the one that needs it most. The APU2-only graph is
 the better single layout for BSDRP: it gains up to 21.6% on the APU2 over the
 merged graph, and costs the 10G machines up to 8 to 11% against the merged
-graph, while staying within about 6% of the old order list. Adding IPv6
-profiles of the APU2 to its graph was not tested.
+graph, while staying within about 6% of the old order list. The next
+section adds pf and IPv6 profiles of the APU2 to its graph.
+
+### Built-in pf and IPv6 profiles
+
+The firewalls run as kernel modules (`pf.ko`, `ipfw.ko`, `ipl.ko`), outside
+the kernel link, so the call graph cannot place any of their functions. pf
+can be built into the kernel instead (`device pf` in the kernel
+configuration). This does not filter anything by itself: pf hooks into the
+packet path only once it is enabled (`pfctl -e`, or `pf_enable` in
+`rc.conf`), so the forwarding, ipf and ipfw tests run with pf idle. ipfw is
+different: built in, it is enabled at boot with a default rule that denies
+all traffic, so it was not tested this way.
+
+Two kernels were built, both with pf built in. pf profiles were taken on a
+first pf built-in kernel and added to the APU2 graph:
+
+1. **pf profiles, no IPv6 profile.** Slower than the APU2-only graph on 12 of
+   14 points, and slower on every IPv6 point, by 5.8% to 30.2%. Forwarding
+   over IPv6 falls from 944 Kpps to 699 Kpps. With no IPv6 profile, the
+   IPv6 functions are placed outside the hot block, and in this layout they
+   land where they compete with it for the same cache slots. The APU2-only
+   graph had no IPv6 profile either, and was lucky.
+2. **pf and IPv6 profiles** (the two APU2 IPv6 profiles of forwarding and
+   ipfw added). Faster than the first one on all 14 points, by up to 45.8%,
+   and `ip6_tryforward` moves from 9 MB away into the first 80 KB.
+
+Results of the second kernel:
+
+- **The best n316981 kernel on the APU2 so far.** Faster than the old order
+  list on 13 of 14 points (+1.0% to +24.4%, ipf-stateless IPv4 -2.2%).
+- **Not a strict improvement over the APU2-only graph.** Faster on 8 of 14
+  points, by up to 14.9% (forwarding IPv4) and 14.5% (pf-stateless IPv6),
+  slower on 6, by up to 9.4% (ipf-stateless IPv4).
+- **Forwarding is above BSDRP 2.4 with mp_ring** for the first time on
+  n316981: +4.2% IPv4, +2.3% IPv6. Every firewall test is still 4.0% to
+  16.7% below it.
+- **pf built in and pf in the graph change together**, so these data do not
+  separate the two. pf-stateful gains 5.4% (IPv4) and 9.7% (IPv6) over the
+  APU2-only graph, where pf was a module.
+
+The lesson for building the call graph: profile every path that runs on the
+router, including IPv6, rather than counting on unlisted functions being
+placed harmlessly. On the APU2's 2-way cache a single layout change moved
+data points by up to 46%.
+
+Each graph compares BSDRP 2.3 (grey), the 2.4 image with mp_ring (green),
+the old order list (blue), the APU2-only cdsort graph (orange), and the two
+pf built-in kernels: pf profiles (dark red) and pf and IPv6 profiles
+(purple).
+
+![PC Engines APU2, Intel i210 (1G), IPv4: n316981 kernels with and without pf built in vs BSDRP 2.3 and 2.4 with mp_ring](../../assets/images/documentation/technical_docs/function-ordering-cdsort-pf-apu2-inet4.png)
+
+![PC Engines APU2, Intel i210 (1G), IPv6: n316981 kernels with and without pf built in vs BSDRP 2.3 and 2.4 with mp_ring](../../assets/images/documentation/technical_docs/function-ordering-cdsort-pf-apu2-inet6.png)
 
 Full results, profiles and scripts:
 
@@ -577,6 +636,8 @@ Full results, profiles and scripts:
 - [APU2, n316981 with the rebuilt order list](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.hotness-reorder/README.md)
 - [APU2, n316981 with the cdsort call-graph order](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.cdsort/README.md)
 - [APU2, n316981 with the generic cdsort call graph, with the merged graph and the script](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md)
+- [APU2, n316981 with pf built in and pf profiles, with the pf profiles](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.cdsort-pf/README.md)
+- [APU2, n316981 with pf built in, pf and IPv6 profiles](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.cdsort-pf-inet6/README.md)
 - [Intel 82599, n316981 image, with profiles](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP/README.md), [with the generic cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md) and [with the APU2 cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP.cdsort/README.md)
 - [Chelsio T520, n316981 image, with profiles](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP/README.md), [with the generic cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md) and [with the APU2 cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP.cdsort/README.md)
 
@@ -626,7 +687,9 @@ nm -n /boot/kernel/kernel | grep -E ' (ip_tryforward|ether_output|ip_input)$'
   FreeBSD](#why-the-order-list-broke-on-a-newer-freebsd). A call graph has
   the same dependency, but the linker recomputes the whole layout from it.
 - **Kernel modules are not ordered.** `pf.ko`, `ipfw.ko` and `ipl.ko` are
-  separate files loaded at run time; only the main kernel is ordered.
+  separate files loaded at run time; only the main kernel is ordered. pf can
+  be built in instead, see [Built-in pf and IPv6
+  profiles](#built-in-pf-and-ipv6-profiles).
 - **amd64 only.** The profiles come from amd64 machines; other architectures
   would need their own.
 - **It is tuned for forwarding.** The list favors the packet path. A machine
