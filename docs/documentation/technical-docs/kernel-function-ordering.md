@@ -16,8 +16,9 @@ made firewalling up to 34% faster than the stock BSDRP 2.4 kernel.
     release after 2.4. A second method, letting the linker order the
     functions from a call graph, is being evaluated: see [A second method:
     ordering by call graph](#a-second-method-ordering-by-call-graph). A
-    single call graph for all machines did not hold up: see [One call graph
-    for three machines](#one-call-graph-for-three-machines).
+    call graph merged from three machines did worse than the APU2-only
+    graph: see [One call graph for three
+    machines](#one-call-graph-for-three-machines).
 
 ## The short version
 
@@ -537,13 +538,14 @@ address families) were given equal weight. The merged graph has 296 arcs, and
 cdsort places the hot path of all three drivers, IPv4 and IPv6 within the
 first 56 KB of kernel code.
 
-The same kernel was then benched on the three machines:
+The kernels from both graphs were then benched on the three machines,
+against the old order list of the n316981 image:
 
-| Machine | vs old order list (n316981 image) | vs its best layout |
-|:--------|:----------------------------------|:-------------------|
-| APU2, Intel i210 (1G) | faster on 10 of 14 points, -13.5% to +12.0% | slower than the APU2-only graph on 12 of 14 points, by up to 21.6% |
-| Atom C2758, Intel 82599 (10G) | faster on 11 of 14 points, -2.1% to +5.9% | |
-| Atom C2758, Chelsio T520 (10G) | faster on 10 of 14 points, -7.9% to +6.1% | |
+| Machine | APU2-only graph | generic graph | APU2-only vs generic |
+|:--------|:----------------|:--------------|:---------------------|
+| APU2, Intel i210 (1G) | faster on all 14 points, +1.7% to +17.5% | faster on 10 of 14 points, -13.5% to +12.0% | faster on 12 of 14 points, up to +21.6% |
+| Atom C2758, Intel 82599 (10G) | -6.6% to +4.6%, 9 of 14 points within 2.2% | faster on 11 of 14 points, -2.1% to +5.9% | slower on 10 of 14 points, down to -10.8% |
+| Atom C2758, Chelsio T520 (10G) | -5.8% to +6.1%, 8 of 14 points within 2.2% | faster on 10 of 14 points, -7.9% to +6.1% | slower on 9 of 14 points, down to -8.1% |
 
 - **The 10G machines gain a little**, mostly on IPv6. Their Atom C2758 cores
   also have a 32 KB instruction cache, but each set has 8 slots instead of 2
@@ -556,10 +558,18 @@ The same kernel was then benched on the three machines:
 - **The APU2-only graph was good on IPv6 without any IPv6 profile.** The IPv6
   path shares most of its functions with IPv4: driver, iflib, Ethernet layer.
 
+- **The APU2-only graph costs the 10G machines little.** In its layout the
+  `ix` and `cxgbe` functions are 2.5 to 3.5 MB away from the hot block, yet
+  both machines stay close to the old order list. Their largest losses are
+  on IPv6: ipfw on the 82599 (-6.6% and -5.5%), pf-stateless and
+  ipf-stateful on the T520 (-4.8% and -5.5%).
+
 So one merged graph is not a free improvement: it helps the machines that
-need it least and costs the one that needs it most. The next test runs the
-APU2-only kernel on the two 10G machines. If it does not hurt them, it is the
-better single layout for BSDRP.
+need it least and costs the one that needs it most. The APU2-only graph is
+the better single layout for BSDRP: it gains up to 21.6% on the APU2 over the
+merged graph, and costs the 10G machines up to 8 to 11% against the merged
+graph, while staying within about 6% of the old order list. Adding IPv6
+profiles of the APU2 to its graph was not tested.
 
 Full results, profiles and scripts:
 
@@ -567,8 +577,8 @@ Full results, profiles and scripts:
 - [APU2, n316981 with the rebuilt order list](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.hotness-reorder/README.md)
 - [APU2, n316981 with the cdsort call-graph order](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.cdsort/README.md)
 - [APU2, n316981 with the generic cdsort call graph, with the merged graph and the script](https://github.com/ocochard/netbenches/blob/master/AMD_GX-412TC_4Cores/Intel_i210AT/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md)
-- [Intel 82599, n316981 image, with profiles](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP/README.md) and [with the generic cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md)
-- [Chelsio T520, n316981 image, with profiles](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP/README.md) and [with the generic cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md)
+- [Intel 82599, n316981 image, with profiles](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP/README.md), [with the generic cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md) and [with the APU2 cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Intel_82599/firewalls/results/fbsd16-n316981.BSDRP.cdsort/README.md)
+- [Chelsio T520, n316981 image, with profiles](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP/README.md), [with the generic cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP.cdsort-generic/README.md) and [with the APU2 cdsort call graph](https://github.com/ocochard/netbenches/blob/master/Atom_C2758_8Cores/Chelsio_T520-SO/firewalls/results/fbsd16-n316981.BSDRP.cdsort/README.md)
 
 ## How BSDRP enables it
 
