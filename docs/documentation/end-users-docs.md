@@ -58,7 +58,7 @@ The two steps for writing the image to a CF/flash/USB removable medium:
 Connect your flash or USB drive and note its device name. Decompress the image and copy it to the drive using a byte-copy command (**Warning: be sure to double-check the destination disk!**):
 
 ```
-xzcat BSDRP-2.4-full-amd64.img.xz | dd of=/dev/sd4 bs=256k
+xzcat BSDRP-2.4-full-amd64.img.xz | dd of=/dev/sd4 bs=256k && sync
 ```
 
 You can boot from this media now.
