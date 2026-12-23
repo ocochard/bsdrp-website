@@ -184,7 +184,7 @@ Use the `config` command to save the configuration:
 [root@R1]~#config
 BSD Router Project configuration tool
 Usage: /usr/local/sbin/config option
-  - diff [quiet|factory]  : Show diff between current and saved config
+  - diff [quiet|factory|verbose] : Show diff between current and saved config
   - save [name]           : Save current config, optional name to store the config
   - apply                 : Apply current config
   - rollback [name]       : Revert to previous config, optional name of config to use
@@ -197,6 +197,12 @@ Usage: /usr/local/sbin/config option
 
 `config diff` lists every change that `config save` would store: new,
 modified and deleted files, symlinks, and permission or owner changes.
+`config diff verbose` also shows what changed in each file, as a unified
+diff. Key files are not shown, and values that follow keywords such as
+`password`, `secret`, `private-key`, `psk` or `community`, and password hashes in
+`master.passwd`, are replaced by `<hidden>`. This masking is best effort:
+read the output before pasting it anywhere public. The options can be
+combined, for example `config diff factory verbose`.
 `config save` fails with an error, instead of reporting success, when a
 file could not be saved (for example on a full `/cfg`).
 
